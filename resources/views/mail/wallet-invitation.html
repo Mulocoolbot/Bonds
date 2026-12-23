@@ -1,0 +1,40 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block head %}
+<style>
+  body { background-color: #f4f4f5; color: #0b0b0d; }
+  .content h1 { color: #0b0b0d; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 12px; }
+  .content p { color: #27272a; font-size: 15px; line-height: 1.6; margin-bottom: 16px; }
+  .meta-label { color: #71717a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .meta-value { color: #0b0b0d; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+</style>
+{% endblock %}
+
+{% block content %}
+  <h1>Undangan dompet bersama</h1>
+  <p>
+    <strong>{{ inviter_name }}</strong> mengundang Anda bergabung ke dompet
+    <strong>{{ wallet_name }}</strong> di Bonds sebagai kontributor.
+  </p>
+
+  {% call mail.panel() %}
+    <div class="meta-label">Dompet</div>
+    <div class="meta-value">{{ wallet_name }}</div>
+    <div class="meta-label">Pengundang</div>
+    <div class="meta-value">{{ inviter_name }}</div>
+    <div class="meta-label">Masa berlaku</div>
+    <div class="meta-value">{{ expires_hours }} jam</div>
+  {% endcall %}
+
+  {{ mail.button("Lihat Undangan", invite_url) }}
+
+  <p>Jika Anda tidak mengharapkan undangan ini, abaikan email ini.</p>
+{% endblock %}
+
+{% block subcopy %}
+  {% call mail.subcopy() %}
+    Atau buka tautan langsung berikut di browser:<br>
+    <a href="{{ invite_url }}" style="color:#141417;">{{ invite_url }}</a>
+  {% endcall %}
+{% endblock %}
