@@ -1,16 +1,23 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
+use laravel::session::StartSession;
 use serde_json::json;
 
 use crate::http::handlers::{
-    auth, invitations, wallet_balance_adjustments, wallet_invitation_resends, wallet_invitations, wallet_members,
-    wallet_transaction_imports, wallet_transactions, wallets, welcome,
+    auth, health, invitations, wallet_balance_adjustments, wallet_invitation_resends, wallet_invitations,
+    wallet_members, wallet_transaction_imports, wallet_transactions, wallets, welcome,
 };
+use crate::http::middleware::{IpRateLimit, ip_rate_limit};
 
 const FALLBACK_MANIFEST: &str = r##"{"name":"Bonds","short_name":"Bonds","description":"Tabungan bersama otomatis dari notifikasi email rekening bank.","start_url":"/","scope":"/","display":"standalone","theme_color":"#0B0B0D","background_color":"#0B0B0D","icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"},{"src":"/icons/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}"##;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
+    route
+        .get("/health", health::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
 
     route.get("/manifest.webmanifest", async || {
         let body = std::fs::read_to_string("public/build/manifest.webmanifest")
@@ -44,9 +51,17 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
-        route.post("/login", auth::login);
+        route.post("/login", auth::login).middleware(ip_rate_limit(IpRateLimit {
+            bucket: "auth_login",
+            max_per_minute: 15,
+        }));
         route.get("/register", auth::show_register);
-        route.post("/register", auth::register);
+        route
+            .post("/register", auth::register)
+            .middleware(ip_rate_limit(IpRateLimit {
+                bucket: "auth_register",
+                max_per_minute: 10,
+            }));
     });
 
     route.middleware(Authenticate).group(|route| {
@@ -64,15 +79,25 @@ pub fn routes(route: &mut Router) {
         route.get("/wallets/{wallet}/members", wallet_members::index);
         route.delete("/wallets/{wallet}/members/{member}", wallet_members::destroy);
 
-        route.post("/wallets/{wallet}/invitations", wallet_invitations::store);
+        route
+            .post("/wallets/{wallet}/invitations", wallet_invitations::store)
+            .middleware(ip_rate_limit(IpRateLimit {
+                bucket: "wallet_invitations",
+                max_per_minute: 15,
+            }));
         route.delete(
             "/wallets/{wallet}/invitations/{invitation}",
             wallet_invitations::destroy,
         );
-        route.post(
-            "/wallets/{wallet}/invitations/{invitation}/resend",
-            wallet_invitation_resends::store,
-        );
+        route
+            .post(
+                "/wallets/{wallet}/invitations/{invitation}/resend",
+                wallet_invitation_resends::store,
+            )
+            .middleware(ip_rate_limit(IpRateLimit {
+                bucket: "wallet_invitations",
+                max_per_minute: 15,
+            }));
 
         route.get("/transactions", wallet_transactions::page);
         route.get("/wallets/{wallet}/transactions", wallet_transactions::index);

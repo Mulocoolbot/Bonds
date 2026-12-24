@@ -74,6 +74,39 @@ E2E_WEBHOOK_SECRET=<secret> \
 npm run test:e2e
 ```
 
+## Production & Docker
+
+Bangun image produksi multi-stage (Node 22 build aset Vite + PWA beserta `public/models/*.glb` & `public/draco/*`, Rust compile binary release, runtime Debian slim non-root):
+
+```bash
+docker build -t bonds:latest .
+```
+
+Variabel lingkungan wajib untuk produksi:
+
+- `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://domain-anda.com` (mengaktifkan flag cookie `Secure` otomatis)
+- `APP_KEY` (buat dengan `docker run --rm bonds:latest key:generate`)
+- `DATABASE_URL` (PostgreSQL 17)
+- `SESSION_DRIVER=database`, `CACHE_STORE=database`, `QUEUE_CONNECTION=database`
+- `RATE_LIMIT_ENABLED=true` (ubah ke `false` hanya jika perlu melewati limiter saat pengujian E2E lokal)
+- `MAIL_MAILER`, `MAIL_FROM_ADDRESS`, `RESEND_API_KEY`
+- `SUPERBANK_WEBHOOK_SECRET`, `SUPERBANK_ALLOWED_DOMAINS`, `SUPERBANK_DKIM_DOMAINS`
+
+Jalankan migrasi database, web server, dan queue worker secara terpisah:
+
+```bash
+# Migrasi database
+docker run --rm --env-file .env bonds:latest migrate
+
+# Web server (port 8000, healthcheck di GET /health)
+docker run -d --name bonds-web -p 8000:8000 --env-file .env bonds:latest
+
+# Queue worker (pengiriman email undangan kolaborator)
+docker run -d --name bonds-worker --env-file .env bonds:latest queue:work
+```
+
+Endpoint `GET /health` memeriksa koneksi PostgreSQL (`SELECT 1`) dengan timeout 2 detik, mengembalikan `200 OK` (`{"status":"ok","db":"ok"}`) saat sehat atau `503 Service Unavailable` (`{"status":"degraded","db":"error"}`) tanpa membocorkan detail error internal.
+
 ## Setup Auto-Sync Superbank
 
 Alur integrasi email otomatis:

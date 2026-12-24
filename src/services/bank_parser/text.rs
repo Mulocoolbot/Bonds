@@ -257,7 +257,7 @@ fn parse_cap(caps: &regex::Captures<'_>, index: usize, raw: &str) -> Result<i64,
         .map_err(|_| ParseError::InvalidTimestamp(raw.to_owned()))
 }
 
-fn parse_month(name: &str) -> Option<i64> {
+pub(crate) fn parse_month(name: &str) -> Option<i64> {
     match name.to_ascii_lowercase().as_str() {
         "jan" | "januari" | "january" => Some(1),
         "feb" | "februari" | "february" => Some(2),
@@ -277,7 +277,7 @@ fn parse_month(name: &str) -> Option<i64> {
 
 // Convert civil date-time with a fixed UTC offset using Hinnant's formula.
 #[allow(clippy::too_many_arguments)]
-fn civil_components_to_utc(
+pub(crate) fn civil_components_to_utc(
     year: i64,
     month: i64,
     day: i64,

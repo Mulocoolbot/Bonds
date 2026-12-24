@@ -1,0 +1,101 @@
+PT Super Bank Indonesia Tbk
+Revenue Tower, District 8 SCBD Lot 28
+No. NPWP: 01.234.567.8-000.000
+Budi Santoso
+Jl. Kebon Sirih No. 45, Menteng, Jakarta Pusat 10340
+Periode
+1 - 30 Nov 2026
+Asset Saldo Awal Uang Keluar Uang Masuk Saldo Akhir
+Tabungan Utama Rp5.000.000,00 Rp75.000,00 Rp1.250.000,01 Rp6.175.000,01
+Saku Savings Rp2.000.000,00 Rp0,00 Rp300.000,60 Rp2.300.000,60
+Saku Investment Rp3.000.000,00 Rp200.000,00 Rp50.000,00 Rp2.850.000,00
+OVO Nabung Rp0,00 Rp0,00 Rp15.000,00 Rp15.000,00
+Saku Rewards Rp0,00 Rp0,00 Rp10.000,60 Rp10.000,60
+Total Saldo Rp10.000.000,00 Rp275.000,00 Rp1.625.001,21 Rp11.350.001,21
+Tabungan Utama - 000012345678
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+1 Nov 2026 Saldo awal Rp5.000.000,00
+5 Nov
+09:15 AM
+Transfer dari Andi Wijaya +Rp1.250.000,00 Rp6.250.000,00
+12 Nov
+14:30
+QRIS - WARUNG KOPI NUSANTARA -Rp75.000,00 Rp6.175.000,00
+28 Nov
+03:14 AM
+Bunga Tabungan +Rp0,01 Rp6.175.000,01
+Total Rp75.000,00 Rp1.250.000,01
+Saku Savings - 000012345678005
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+1 Nov 2026 Saldo awal Rp2.000.000,00
+28 Nov
+03:14 AM
+Bunga Saku +Rp0,60 Rp2.000.000,60
+29 Nov
+03:14 PM
+Setoran Bulanan +Rp300.000,00 Rp2.300.000,60
+Total Rp0,00 Rp300.000,60
+Saku Investment - 000012345678007
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+1 Nov 2026 Saldo awal Rp3.000.000,00
+10 Nov
+10:00 AM
+Top Up Reksa Dana -Rp200.000,00 Rp2.800.000,00
+© 2026 PT Super Bank Indonesia Tbk
+1 of 4
+PT Super Bank Indonesia Tbk
+Revenue Tower, District 8 SCBD Lot 28
+No. NPWP: 01.234.567.8-000.000
+Budi Santoso
+Jl. Kebon Sirih No. 45, Menteng, Jakarta Pusat 10340
+Periode
+1 - 30 Nov 2026
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+15 Nov
+16:45
+Dividen Kuartalan +Rp50.000,00 Rp2.850.000,00
+Total Rp200.000,00 Rp50.000,00
+OVO Nabung
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+18 Nov
+08:05 AM
+Cashback OVO +Rp15.000,00 Rp15.000,00
+Total Rp0,00 Rp15.000,00
+Saku Rewards - 000012345678009
+© 2026 PT Super Bank Indonesia Tbk
+2 of 4
+PT Super Bank Indonesia Tbk
+Revenue Tower, District 8 SCBD Lot 28
+No. NPWP: 01.234.567.8-000.000
+Budi Santoso
+Jl. Kebon Sirih No. 45, Menteng, Jakarta Pusat 10340
+Periode
+1 - 30 Nov 2026
+Tanggal Deskripsi Uang Keluar Uang Masuk Saldo
+1 Nov 2026 Saldo awal Rp0,00
+20 Nov
+12:05 PM
+Reward Transaksi +Rp10.000,00 Rp10.000,00
+30 Nov
+03:14 AM
+Bunga Rewards +Rp0,60 Rp10.000,60
+Total Rp0,00 Rp10.000,60
+© 2026 PT Super Bank Indonesia Tbk
+3 of 4
+PT Super Bank Indonesia Tbk
+Revenue Tower, District 8 SCBD Lot 28
+No. NPWP: 01.234.567.8-000.000
+Budi Santoso
+Jl. Kebon Sirih No. 45, Menteng, Jakarta Pusat 10340
+Periode
+1 - 30 Nov 2026
+Catatan
+25 Nov
+10:00 AM
+Transaksi Palsu Catatan +Rp9.999.999,00 Rp9.999.999,00
+Ringkasan Pajak
+30 Nov
+11:00 PM
+Pajak Bunga -Rp123.456,00 Rp8.000.000,00
+© 2026 PT Super Bank Indonesia Tbk
+4 of 4

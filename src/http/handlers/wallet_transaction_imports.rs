@@ -1,5 +1,6 @@
 use laravel::auth::Authenticated;
 use laravel::http::UploadedFile;
+use laravel::inertia;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::ValidRequest;
@@ -32,6 +33,8 @@ pub async fn store(
     if request.wants_json() {
         return Ok(Json(outcome).into_response());
     }
+
+    inertia::flash("import_outcome", &outcome)?;
 
     Ok(redirect!(wallets::show, wallet_id).into_response())
 }

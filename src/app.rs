@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::SecurityHeaders;
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, security_headers};
@@ -19,12 +20,10 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware
+                .remove::<SecurityHeaders>()
+                .append(security_headers)
                 .web(|web| {
-                    web.append(inertia::middleware(HandleInertiaRequests))
-                        .append(security_headers);
-                })
-                .api(|api| {
-                    api.append(security_headers);
+                    web.append(inertia::middleware(HandleInertiaRequests));
                 });
         })
 }

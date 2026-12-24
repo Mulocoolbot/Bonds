@@ -1,31 +1,15 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
 use laravel::db;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
-use regex::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::models::TransactionType;
 use crate::services::bank_parser::text::{parse_rupiah_to_i64, parse_wib_timestamp, strip_html_to_plain_text};
+use crate::services::superbank_pdf;
 use crate::support::DomainError;
-
-static PDF_TEXT_OP_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj").expect("valid pdf Tj regex"));
-static PDF_INNER_STRING_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)").expect("valid pdf inner regex"));
-static PDF_ARRAY_OP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(.*?)\]\s*TJ").expect("valid pdf TJ regex"));
-static PDF_LINE_AMOUNT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)([+-]?\s*(?:rp\.?|idr)?\s*[\d.,]+(?:\s*,-)?)\s*$").expect("valid pdf line amount regex")
-});
-static PDF_LINE_DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|\d{1,2}/\d{1,2}/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)",
-    )
-    .expect("valid pdf line date regex")
-});
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportMode {
@@ -66,6 +50,8 @@ pub struct ImportOutcome {
     pub imported_count: usize,
     pub duplicate_count: usize,
     pub skipped_count: usize,
+    pub skipped_sub_rupiah: usize,
+    pub matched_section: Option<String>,
     pub rows: Vec<ParsedImportRow>,
 }
 
@@ -74,6 +60,13 @@ struct RawImportRow {
     tx_type: TransactionType,
     amount: i64,
     description: String,
+    section: Option<String>,
+    running_balance_raw: Option<String>,
+}
+
+#[derive(Debug, db::FromRow)]
+struct WalletIdentifierRow {
+    account_identifier: Option<String>,
 }
 
 pub async fn import_statement(
@@ -84,36 +77,42 @@ pub async fn import_statement(
     mode: ImportMode,
 ) -> laravel::Result<ImportOutcome> {
     let lower_name = filename.to_ascii_lowercase();
-    let (raw_rows, skipped_count) = if lower_name.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
-        parse_pdf_rows(bytes)
-    } else {
-        parse_csv_rows(bytes)?
-    };
+    let is_pdf = lower_name.ends_with(".pdf") || bytes.starts_with(b"%PDF");
 
-    let mut occurrences: HashMap<String, usize> = HashMap::new();
-    let mut rows: Vec<ParsedImportRow> = raw_rows
-        .into_iter()
-        .map(|row| {
-            let base_key = format!(
-                "{wallet_id}|{}|{}|{}|{}",
-                row.transacted_at.as_second(),
-                row.amount,
-                tx_type_sql(row.tx_type),
-                row.description.trim().to_ascii_lowercase()
-            );
-            let occ = occurrences.entry(base_key.clone()).or_insert(0);
-            *occ += 1;
-            let ref_digest = hex::encode(Sha256::digest(format!("{base_key}|{occ}").as_bytes()));
-            ParsedImportRow {
+    let (raw_rows, skipped_count, skipped_sub_rupiah, matched_section) = if is_pdf {
+        let wallet_row = db::query!("SELECT account_identifier FROM wallets WHERE id = {wallet_id}")
+            .select_one_as::<WalletIdentifierRow>()
+            .await?
+            .ok_or(DomainError::WalletNotFound)?;
+        let parsed = superbank_pdf::parse_superbank_pdf_bytes(bytes, wallet_row.account_identifier.as_deref())?;
+        let rows = parsed
+            .rows
+            .into_iter()
+            .map(|row| RawImportRow {
                 transacted_at: row.transacted_at,
                 tx_type: row.tx_type,
                 amount: row.amount,
                 description: row.description,
-                external_ref: format!("import:{ref_digest}"),
-                duplicate: false,
-            }
-        })
-        .collect();
+                section: Some(row.section),
+                running_balance_raw: Some(row.running_balance_raw),
+            })
+            .collect();
+        (
+            rows,
+            parsed.skipped_count,
+            parsed.skipped_sub_rupiah,
+            Some(parsed.matched_section),
+        )
+    } else {
+        let (rows, skipped) = parse_csv_rows(bytes)?;
+        (rows, skipped, 0, None)
+    };
+
+    let mut rows = if is_pdf {
+        build_pdf_import_rows(wallet_id, raw_rows)
+    } else {
+        build_csv_import_rows(wallet_id, raw_rows)
+    };
 
     let refs: Vec<String> = rows.iter().map(|r| r.external_ref.clone()).collect();
     let existing: HashSet<String> = if refs.is_empty() {
@@ -174,8 +173,71 @@ pub async fn import_statement(
         imported_count,
         duplicate_count,
         skipped_count,
+        skipped_sub_rupiah,
+        matched_section,
         rows,
     })
+}
+
+fn build_pdf_import_rows(wallet_id: Uuid, raw_rows: Vec<RawImportRow>) -> Vec<ParsedImportRow> {
+    raw_rows
+        .into_iter()
+        .map(|row| {
+            let section = normalize_key(row.section.as_deref().unwrap_or(""));
+            let description = normalize_key(&row.description);
+            let balance_raw = row.running_balance_raw.as_deref().unwrap_or("").trim();
+            let payload = format!(
+                "{wallet_id}|{section}|{}|{}|{}|{description}|{balance_raw}",
+                row.transacted_at.as_second(),
+                tx_type_sql(row.tx_type),
+                row.amount
+            );
+            let ref_digest = hex::encode(Sha256::digest(payload.as_bytes()));
+            ParsedImportRow {
+                transacted_at: row.transacted_at,
+                tx_type: row.tx_type,
+                amount: row.amount,
+                description: row.description,
+                external_ref: format!("superbank-pdf:{ref_digest}"),
+                duplicate: false,
+            }
+        })
+        .collect()
+}
+
+fn build_csv_import_rows(wallet_id: Uuid, raw_rows: Vec<RawImportRow>) -> Vec<ParsedImportRow> {
+    let mut occurrences: HashMap<String, usize> = HashMap::new();
+    raw_rows
+        .into_iter()
+        .map(|row| {
+            let base_key = format!(
+                "{wallet_id}|{}|{}|{}|{}",
+                row.transacted_at.as_second(),
+                row.amount,
+                tx_type_sql(row.tx_type),
+                row.description.trim().to_ascii_lowercase()
+            );
+            let occ = occurrences.entry(base_key.clone()).or_insert(0);
+            *occ += 1;
+            let ref_digest = hex::encode(Sha256::digest(format!("{base_key}|{occ}").as_bytes()));
+            ParsedImportRow {
+                transacted_at: row.transacted_at,
+                tx_type: row.tx_type,
+                amount: row.amount,
+                description: row.description,
+                external_ref: format!("import:{ref_digest}"),
+                duplicate: false,
+            }
+        })
+        .collect()
+}
+
+fn normalize_key(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
 }
 
 fn tx_type_sql(kind: TransactionType) -> &'static str {
@@ -234,8 +296,7 @@ fn parse_csv_rows(bytes: &[u8]) -> Result<(Vec<RawImportRow>, usize), DomainErro
             continue;
         };
 
-        let transacted_at = parse_import_date(raw_date);
-        let Ok(transacted_at) = transacted_at else {
+        let Ok(transacted_at) = parse_import_date(raw_date) else {
             skipped += 1;
             continue;
         };
@@ -282,6 +343,8 @@ fn parse_csv_rows(bytes: &[u8]) -> Result<(Vec<RawImportRow>, usize), DomainErro
             tx_type,
             amount,
             description,
+            section: None,
+            running_balance_raw: None,
         });
     }
 
@@ -339,84 +402,4 @@ fn parse_signed_amount(raw_amt: &str, explicit_type: Option<&str>) -> Option<(Tr
     };
 
     Some((tx_type, amount))
-}
-
-fn parse_pdf_rows(bytes: &[u8]) -> (Vec<RawImportRow>, usize) {
-    let raw = String::from_utf8_lossy(bytes);
-    let mut lines = Vec::new();
-
-    for caps in PDF_TEXT_OP_RE.captures_iter(&raw) {
-        lines.push(unescape_pdf_string(&caps[1]));
-    }
-
-    for caps in PDF_ARRAY_OP_RE.captures_iter(&raw) {
-        let mut combined = String::new();
-        for inner in PDF_INNER_STRING_RE.captures_iter(&caps[1]) {
-            combined.push_str(&unescape_pdf_string(&inner[1]));
-        }
-        if !combined.trim().is_empty() {
-            lines.push(combined);
-        }
-    }
-
-    let mut rows = Vec::new();
-    let mut skipped = 0usize;
-
-    for line in lines {
-        let trimmed = line.trim();
-        let Some(date_caps) = PDF_LINE_DATE_RE.captures(trimmed) else {
-            continue;
-        };
-        let Ok(transacted_at) = parse_import_date(&date_caps[1]) else {
-            skipped += 1;
-            continue;
-        };
-        let rest = trimmed[date_caps[0].len()..].trim();
-        let Some(amt_caps) = PDF_LINE_AMOUNT_RE.captures(rest) else {
-            skipped += 1;
-            continue;
-        };
-
-        let raw_amt = amt_caps[1].trim();
-        let body_part = rest[..amt_caps.get(0).map(|m| m.start()).unwrap_or(0)].trim();
-        let lower_body = body_part.to_ascii_lowercase();
-        let explicit_type = if lower_body.contains("debit")
-            || lower_body.contains("keluar")
-            || lower_body.contains("expense")
-            || lower_body.contains("qris")
-        {
-            Some("expense")
-        } else if lower_body.contains("kredit")
-            || lower_body.contains("credit")
-            || lower_body.contains("masuk")
-            || lower_body.contains("income")
-        {
-            Some("income")
-        } else {
-            None
-        };
-
-        let Some((tx_type, amount)) = parse_signed_amount(raw_amt, explicit_type) else {
-            skipped += 1;
-            continue;
-        };
-
-        let description = strip_html_to_plain_text(body_part);
-        rows.push(RawImportRow {
-            transacted_at,
-            tx_type,
-            amount,
-            description: if description.is_empty() {
-                "Impor PDF".to_owned()
-            } else {
-                description
-            },
-        });
-    }
-
-    (rows, skipped)
-}
-
-fn unescape_pdf_string(input: &str) -> String {
-    input.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
 }

@@ -145,5 +145,7 @@ export interface ImportOutcome {
     imported_count: number;
     duplicate_count: number;
     skipped_count: number;
+    skipped_sub_rupiah: number;
+    matched_section: string | null;
     rows: ImportRowPreview[];
 }

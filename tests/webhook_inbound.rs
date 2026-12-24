@@ -362,8 +362,15 @@ async fn csv_and_pdf_imports_deduplicate_and_enforce_wallet_isolation(app: Appli
         .assert_json_path("imported_count", 0)
         .assert_json_path("duplicate_count", 2);
 
-    // Simple text-based PDF statement import.
-    let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Length 120 >> stream\nBT\n(2026-12-22 Transfer Masuk Bonus Rp 250.000) Tj\nET\nendstream\n%%EOF";
+    // Superbank-structured PDF statement import matching wallet account_identifier "7777".
+    let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Length 260 >> stream\nBT\n\
+(PT Super Bank Indonesia Tbk) Tj\n\
+(Periode 1 - 31 Des 2026) Tj\n\
+(Tabungan Utama - 000012347777) Tj\n\
+(Tanggal Deskripsi Uang Keluar Uang Masuk Saldo) Tj\n\
+(1 Des 2026 Saldo awal Rp1.000.000,00) Tj\n\
+(22 Des 09:00 AM Transfer Masuk Bonus +Rp250.000,00 Rp1.250.000,00) Tj\n\
+ET\nendstream\n%%EOF";
     let pdf_commit = app
         .post(format!("/wallets/{wallet_id}/transactions/import"))
         .acting_as(&owner)

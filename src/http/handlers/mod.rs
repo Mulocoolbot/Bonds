@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod health;
 pub mod inbound_email_webhook;
 pub mod invitations;
 pub mod wallet_balance_adjustments;

@@ -8,7 +8,11 @@ fn session(env: &Env) -> Session {
     session.http_only = true;
     session.same_site = SameSite::Lax;
 
-    if session.secure.is_none() && env.get::<String>("APP_ENV").as_deref() == Some("production") {
+    let is_https_app_url = env
+        .get::<String>("APP_URL")
+        .is_some_and(|url| url.trim().to_ascii_lowercase().starts_with("https://"));
+
+    if session.secure.is_none() && (is_https_app_url || env.get::<String>("APP_ENV").as_deref() == Some("production")) {
         session.secure = Some(true);
     }
 
