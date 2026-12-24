@@ -35,6 +35,16 @@ pub trait BankEmailParser: Send + Sync {
     fn bank_name(&self) -> &'static str;
     fn can_handle(&self, sender: &str, subject: &str, body: &str) -> bool;
     fn parse(&self, subject: &str, body: &str) -> Result<ParsedTransaction, ParseError>;
+
+    fn parse_with_date_header(
+        &self,
+        subject: &str,
+        body: &str,
+        date_header: Option<&str>,
+    ) -> Result<ParsedTransaction, ParseError> {
+        let _ = date_header;
+        self.parse(subject, body)
+    }
 }
 
 pub use superbank::SuperbankParser;

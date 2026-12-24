@@ -18,8 +18,8 @@ fn audit_app() -> Application {
     app::testing::configure()
         .with_envs([
             ("SUPERBANK_WEBHOOK_SECRET", TEST_SECRET),
-            ("SUPERBANK_ALLOWED_DOMAINS", "superbank.id,mail.superbank.id"),
-            ("SUPERBANK_DKIM_DOMAINS", "superbank.id"),
+            ("SUPERBANK_ALLOWED_DOMAINS", "no-reply.superbank.id,superbank.id"),
+            ("SUPERBANK_DKIM_DOMAINS", "no-reply.superbank.id,superbank.id"),
             ("SUPERBANK_WEBHOOK_MAX_SKEW_SECONDS", "300"),
         ])
         .create()
@@ -378,10 +378,10 @@ async fn vector_4_webhook_spoofing_typosquatting_and_replay(app: Application) ->
     let now = laravel::now().timestamp().as_second();
 
     let base_body = json!({
-        "sender": "Superbank <notifikasi@superbank.id>",
-        "subject": "Dana Masuk",
-        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.d=superbank.id" },
-        "body": "Transfer masuk Rp 300.000\nRekening: ****5555\nNo. Referensi: SBK-AUD-001",
+        "sender": "Superbank <no-reply@no-reply.superbank.id>",
+        "subject": "Transfer dari Budi Santoso udah masuk",
+        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.i=@no-reply.superbank.id" },
+        "body": "Detail Transaksi\nNominal Transfer: Rp 300.000\nPengirim: Budi Santoso\nDikirim ke: ****5555\nID Transaksi: SBK-AUD-001",
     });
 
     // Missing signature -> 401.
@@ -401,10 +401,10 @@ async fn vector_4_webhook_spoofing_typosquatting_and_replay(app: Application) ->
     let signed_bytes = serde_json::to_vec(&base_body).unwrap();
     let sig = sign_webhook_payload(TEST_SECRET, now, &signed_bytes);
     let tampered_bytes = serde_json::to_vec(&json!({
-        "sender": "Superbank <notifikasi@superbank.id>",
-        "subject": "Dana Masuk",
-        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.d=superbank.id" },
-        "body": "Transfer masuk Rp 999.000\nRekening: ****5555\nNo. Referensi: SBK-AUD-001",
+        "sender": "Superbank <no-reply@no-reply.superbank.id>",
+        "subject": "Transfer dari Budi Santoso udah masuk",
+        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.i=@no-reply.superbank.id" },
+        "body": "Detail Transaksi\nNominal Transfer: Rp 999.000\nPengirim: Budi Santoso\nDikirim ke: ****5555\nID Transaksi: SBK-AUD-001",
     }))
     .unwrap();
     app.post("/api/webhooks/email/inbound")
@@ -500,10 +500,10 @@ async fn vector_5_xss_sanitization_email_and_manual(app: Application) -> laravel
     let now = laravel::now().timestamp().as_second();
 
     let xss_email = json!({
-        "sender": "notifikasi@superbank.id",
+        "sender": "no-reply@no-reply.superbank.id",
         "subject": "Transfer Masuk <script>alert(1)</script>",
-        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.d=superbank.id" },
-        "body": "Transfer masuk Rp 150.000\nKeterangan: Kopi <script>alert(1)</script><img src=x onerror=alert(1)><a onmouseover=\"alert(1)\">klik</a>\nRekening: ****6666\nNo. Referensi: SBK-XSS-1",
+        "headers": { "Authentication-Results": "mx.example; spf=pass; dkim=pass header.i=@no-reply.superbank.id" },
+        "body": "Detail Transaksi\nNominal Transfer: Rp 150.000\nPengirim: Kopi <script>alert(1)</script><img src=x onerror=alert(1)><a onmouseover=\"alert(1)\">klik</a>\nDikirim ke: ****6666\nID Transaksi: SBK-XSS-1",
     });
     let webhook_res = signed_webhook(&app, &xss_email, now, TEST_SECRET).await;
     webhook_res.assert_ok().assert_json_path("status", "parsed");
@@ -619,13 +619,13 @@ async fn vector_7_no_sensitive_leaks_and_security_headers(app: Application) -> l
 
     let now = laravel::now().timestamp().as_second();
     let email = json!({
-        "sender": "notifikasi@superbank.id",
-        "subject": "Dana Masuk",
+        "sender": "no-reply@no-reply.superbank.id",
+        "subject": "Transfer dari Budi Santoso udah masuk",
         "headers": {
-            "Authentication-Results": "mx.example; spf=pass; dkim=pass header.d=superbank.id",
+            "Authentication-Results": "mx.example; spf=pass; dkim=pass header.i=@no-reply.superbank.id",
             "X-Internal-Raw-Secret": "super-secret-header-value",
         },
-        "body": "Transfer masuk Rp 50.000\nRekening: ****8888\nNo. Referensi: SBK-LEAK-1",
+        "body": "Detail Transaksi\nNominal Transfer: Rp 50.000\nPengirim: Budi Santoso\nDikirim ke: ****8888\nID Transaksi: SBK-LEAK-1",
     });
     signed_webhook(&app, &email, now, TEST_SECRET).await.assert_ok();
 

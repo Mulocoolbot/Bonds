@@ -3,7 +3,7 @@ export interface Env {
   SUPERBANK_WEBHOOK_SECRET: string;
 }
 
-interface ParsedBody {
+export interface ParsedBody {
   text: string;
   html: string;
 }
@@ -25,6 +25,7 @@ const CAPTURED_HEADERS = [
   "dkim-signature",
   "received-spf",
   "message-id",
+  "subject",
   "date",
   "from",
   "reply-to",
@@ -51,8 +52,8 @@ export default {
       sender: message.headers.get("from") ?? message.from,
       subject: message.headers.get("subject") ?? "",
       headers,
-      body: text,
-      html_body: html || null,
+      body: text.trim(),
+      html_body: html.trim() || null,
       spf: extractAuthStatus(authResults, "spf"),
       dkim: extractAuthStatus(authResults, "dkim"),
       dkim_domain: extractDkimDomain(authResults, dkimSig),
@@ -98,21 +99,47 @@ async function signPayload(secret: string, timestamp: string, rawBody: string): 
   return `sha256=${hex}`;
 }
 
-function extractAuthStatus(authResults: string, mechanism: "spf" | "dkim"): string | null {
-  const match = authResults.match(new RegExp(`${mechanism}=(pass|fail|softfail|neutral|none)`, "i"));
+export function extractAuthStatus(authResults: string, mechanism: "spf" | "dkim"): string | null {
+  const match = authResults.match(
+    new RegExp(`\\b${mechanism}=(pass|fail|softfail|neutral|none|permerror|temperror)\\b`, "i"),
+  );
   return match ? match[1].toLowerCase() : null;
 }
 
-function extractDkimDomain(authResults: string, dkimSig: string): string | null {
-  const fromHeader = authResults.match(/header\.d=([A-Za-z0-9.-]+)/i);
-  if (fromHeader) {
-    return fromHeader[1].toLowerCase();
+export function extractDkimDomain(authResults: string, dkimSig: string): string | null {
+  const candidates: string[] = [];
+  for (const clause of authResults.split(";")) {
+    if (!/\bdkim=pass\b/i.test(clause)) {
+      continue;
+    }
+    for (const match of clause.matchAll(/\bheader\.(?:d|i)=([^\s;()]+)/gi)) {
+      const domain = normalizeDomain(match[1]);
+      if (domain) {
+        candidates.push(domain);
+      }
+    }
   }
+
+  const superbank = candidates.find((d) => d === "superbank.id" || d.endsWith(".superbank.id"));
+  if (superbank) {
+    return superbank;
+  }
+  if (candidates.length > 0) {
+    return candidates[0];
+  }
+
   const fromSig = dkimSig.match(/\bd=([A-Za-z0-9.-]+)/i);
-  return fromSig ? fromSig[1].toLowerCase() : null;
+  return fromSig ? normalizeDomain(fromSig[1]) : null;
 }
 
-function extractMimeBodies(raw: string): ParsedBody {
+function normalizeDomain(raw: string): string {
+  const cleaned = raw.trim().replace(/\.+$/, "");
+  const parts = cleaned.split("@");
+  return (parts[parts.length - 1] ?? "").replace(/\.+$/, "").toLowerCase();
+}
+
+// Production Superbank emails leave text/plain empty and put base64/QP HTML inside text/html.
+export function extractMimeBodies(raw: string): ParsedBody {
   const splitIdx = raw.search(/\r?\n\r?\n/);
   if (splitIdx === -1) {
     return { text: raw, html: "" };
@@ -120,32 +147,40 @@ function extractMimeBodies(raw: string): ParsedBody {
 
   const headerBlock = raw.slice(0, splitIdx);
   const bodyBlock = raw.slice(splitIdx).replace(/^\r?\n\r?\n/, "");
-  const boundaryMatch = headerBlock.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
+  const rawContentType = getHeader(headerBlock, "content-type");
+  const contentType = rawContentType.toLowerCase();
+  const boundaryMatch = rawContentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
 
   if (!boundaryMatch) {
-    const contentType = getHeader(headerBlock, "content-type").toLowerCase();
     const encoding = getHeader(headerBlock, "content-transfer-encoding").toLowerCase();
     const decoded = decodeTransferEncoding(bodyBlock, encoding);
-    return contentType.includes("text/html")
-      ? { text: "", html: decoded }
-      : { text: decoded, html: "" };
+    if (contentType.includes("text/html")) {
+      return { text: "", html: decoded };
+    }
+    if (!contentType || contentType.includes("text/plain")) {
+      return { text: decoded, html: "" };
+    }
+    return { text: "", html: "" };
   }
 
   const boundary = boundaryMatch[1] ?? boundaryMatch[2];
-  const parts = bodyBlock.split(`--${boundary}`);
+  const parts = bodyBlock.split(`--${boundary}`).slice(1);
   let text = "";
   let html = "";
 
   for (const part of parts) {
-    const trimmed = part.trim();
-    if (!trimmed || trimmed === "--") {
+    if (part.startsWith("--")) {
+      break;
+    }
+    const trimmed = part.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+    if (!trimmed) {
       continue;
     }
     const nested = extractMimeBodies(trimmed);
-    if (!text && nested.text) {
+    if (!text && nested.text.trim()) {
       text = nested.text;
     }
-    if (!html && nested.html) {
+    if (!html && nested.html.trim()) {
       html = nested.html;
     }
   }
@@ -159,7 +194,7 @@ function getHeader(headerBlock: string, name: string): string {
   return match ? match[1].trim() : "";
 }
 
-function decodeTransferEncoding(body: string, encoding: string): string {
+export function decodeTransferEncoding(body: string, encoding: string): string {
   if (encoding.includes("base64")) {
     try {
       const compact = body.replace(/\s+/g, "");
@@ -172,11 +207,22 @@ function decodeTransferEncoding(body: string, encoding: string): string {
   }
 
   if (encoding.includes("quoted-printable")) {
-    return body
-      .replace(/=\r?\n/g, "")
-      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) =>
-        String.fromCharCode(parseInt(hex, 16)),
-      );
+    const unfolded = body.replace(/=\r?\n/g, "");
+    const bytes: number[] = [];
+    const encoder = new TextEncoder();
+
+    for (let i = 0; i < unfolded.length; i++) {
+      if (unfolded[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(unfolded.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(unfolded.slice(i + 1, i + 3), 16));
+        i += 2;
+      } else {
+        for (const byte of encoder.encode(unfolded[i])) {
+          bytes.push(byte);
+        }
+      }
+    }
+
+    return new TextDecoder("utf-8").decode(new Uint8Array(bytes));
   }
 
   return body;

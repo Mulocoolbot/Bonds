@@ -260,21 +260,30 @@ test.describe.serial('Bonds Blackbox E2E', () => {
     test('TC-03 — Inbound Webhook Superbank (Masuk, Keluar, Duplikat, OTP) & Sync', async ({ request }) => {
         const now = Math.floor(Date.now() / 1000);
         const incomePayload = {
-            sender: 'Superbank <notifikasi@superbank.id>',
-            subject: 'Dana Masuk ke Rekening Anda',
-            headers: { 'Authentication-Results': 'mx.example; spf=pass; dkim=pass header.d=superbank.id' },
-            body: 'Transfer masuk berhasil.\nNominal: Rp 500.000,00\nPengirim: Bima Pratama\nRekening Tujuan: ****4821\nTanggal: 24 Des 2026, 06:10 WIB\nNo. Referensi: SBK-E2E-001',
+            sender: 'Superbank <no-reply@no-reply.superbank.id>',
+            subject: 'Transfer dari Bima Pratama udah masuk',
+            headers: {
+                'Authentication-Results':
+                    'mx.example; spf=pass smtp.mailfrom=ap-southeast-3.amazonses.com; dkim=pass header.i=@no-reply.superbank.id; dmarc=pass header.from=no-reply.superbank.id',
+            },
+            body: 'Detail Transaksi\nNominal Transfer: Rp 500.000,00\nPengirim: Bima Pratama\nDikirim ke: ****4821\nTanggal & Waktu: 24 Des 2026, 06:10 WIB\nID Transaksi: SBK-E2E-001',
         };
         const expensePayload = {
-            sender: 'Superbank <notifikasi@superbank.id>',
-            subject: 'Pembayaran QRIS Berhasil',
-            headers: { 'Authentication-Results': 'mx.example; spf=pass; dkim=pass header.d=superbank.id' },
-            body: 'Pembayaran QRIS berhasil.\nNominal: Rp 125.000\nMerchant: Kopi Kenangan\nRekening Sumber: ****4821\nTanggal: 24 Des 2026, 06:15 WIB\nNo. Referensi: SBK-E2E-002',
+            sender: 'Superbank <no-reply@no-reply.superbank.id>',
+            subject: 'Pembayaran QRIS berhasil',
+            headers: {
+                'Authentication-Results':
+                    'mx.example; spf=pass smtp.mailfrom=ap-southeast-3.amazonses.com; dkim=pass header.i=@no-reply.superbank.id; dmarc=pass header.from=no-reply.superbank.id',
+            },
+            body: 'Detail Transaksi\nNominal Bayar: Rp 125.000\nPenerima: Kopi Kenangan\nMetode Pembayaran: QRIS\nSumber Dana: ****4821\nTanggal & waktu: 24 Des 2026, 06:15 WIB\nID Transaksi: SBK-E2E-002',
         };
         const otpPayload = {
-            sender: 'notifikasi@superbank.id',
+            sender: 'no-reply@no-reply.superbank.id',
             subject: 'Kode Verifikasi OTP',
-            headers: { 'Authentication-Results': 'mx.example; spf=pass; dkim=pass header.d=superbank.id' },
+            headers: {
+                'Authentication-Results':
+                    'mx.example; spf=pass smtp.mailfrom=ap-southeast-3.amazonses.com; dkim=pass header.i=@no-reply.superbank.id',
+            },
             body: 'Kode OTP Anda adalah 994411. Jangan bagikan kepada siapa pun.',
         };
 

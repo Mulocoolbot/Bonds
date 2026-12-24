@@ -14,7 +14,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**', 'workers/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', 'workers/**', 'public/draco/**', 'tests/fixtures/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
@@ -62,7 +62,7 @@ export default defineConfig(({ isSsrBuild }) => ({
                       workbox: {
                           // Never intercept authenticated Inertia HTML/JSON navigations.
                           navigateFallback: null,
-                          globPatterns: ['**/*.{js,css,svg,png,woff2,glb}'],
+                          globPatterns: ['**/*.{js,css,svg,png,woff2,glb,wasm}'],
                           cleanupOutdatedCaches: true,
                       },
                   }),

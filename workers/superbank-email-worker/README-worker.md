@@ -34,7 +34,7 @@ npx wrangler deploy
    - Cloudflare Email Worker akan menerima email verifikasi Google; cek log Worker di `npx wrangler tail` untuk menyalin tautan/kode konfirmasi verifikasi.
    - Jangan aktifkan opsi global "Forward a copy of incoming mail" agar hanya email Superbank yang diteruskan.
 3. Buka tab **Filters and Blocked Addresses** -> **Create a new filter**:
-   - **From**: `(@superbank.id OR @mail.superbank.id)`
-   - **Does not have the words**: `(OTP OR "kode verifikasi" OR promo)`
+   - **From**: `(@no-reply.superbank.id OR @superbank.id)`
+   - **Does not have the words**: `(OTP OR "kode verifikasi" OR "aktivitas masuk" OR "perangkat baru" OR promo)`
 4. Klik **Create filter** -> centang **Forward it to** -> pilih `superbank@domain-anda.com`.
 5. Simpan filter.

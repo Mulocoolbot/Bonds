@@ -4,7 +4,7 @@ use laravel::config::Section;
 pub struct Superbank {
     #[env("SUPERBANK_WEBHOOK_SECRET", default = "")]
     pub webhook_secret: String,
-    #[env("SUPERBANK_ALLOWED_DOMAINS", default = "superbank.id,mail.superbank.id")]
+    #[env("SUPERBANK_ALLOWED_DOMAINS", default = "no-reply.superbank.id,superbank.id")]
     pub allowed_domains: String,
     #[env("SUPERBANK_AUTH_RESULTS_HEADER", default = "Authentication-Results")]
     pub auth_results_header: String,
@@ -12,7 +12,7 @@ pub struct Superbank {
     pub require_spf_pass: bool,
     #[env("SUPERBANK_REQUIRE_DKIM_PASS", default = true)]
     pub require_dkim_pass: bool,
-    #[env("SUPERBANK_DKIM_DOMAINS", default = "superbank.id")]
+    #[env("SUPERBANK_DKIM_DOMAINS", default = "no-reply.superbank.id,superbank.id")]
     pub dkim_domains: String,
     #[env("SUPERBANK_WEBHOOK_MAX_SKEW_SECONDS", default = 300)]
     pub max_skew_seconds: i64,

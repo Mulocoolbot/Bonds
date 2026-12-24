@@ -18,10 +18,15 @@ static SPF_RESULT_RE: LazyLock<Regex> = LazyLock::new(|| {
 static DKIM_RESULT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bdkim=(pass|fail|neutral|none|permerror|temperror)\b").expect("valid dkim regex")
 });
-static DKIM_DOMAIN_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)header\.d=([A-Za-z0-9.-]+)").expect("valid dkim domain regex"));
+static DKIM_HEADER_DOMAIN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bheader\.(?:d|i)=([^\s;()]+)").expect("valid dkim header domain regex"));
 static DKIM_SIG_DOMAIN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bd=([A-Za-z0-9.-]+)").expect("valid dkim sig d regex"));
+static DMARC_RESULT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bdmarc=(pass|fail|bestguesspass|none|permerror|temperror)\b").expect("valid dmarc regex")
+});
+static DMARC_FROM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bheader\.from=([^\s;()]+)").expect("valid dmarc header.from regex"));
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct InboundEmailPayload {
@@ -76,17 +81,16 @@ pub async fn recent_logs_for_wallet(wallet_id: Uuid, limit: i64) -> laravel::Res
 }
 
 pub async fn process(payload: InboundEmailPayload, config: &Superbank) -> laravel::Result<InboundWebhookOutcome> {
-    let raw_body = if payload.body.trim().is_empty() {
-        payload.html_body.clone().unwrap_or_default()
-    } else {
-        payload.body.clone()
+    let effective_body = match (payload.html_body.as_deref().map(str::trim), payload.body.trim()) {
+        (Some(html), _) if !html.is_empty() => html.to_owned(),
+        (_, text) => text.to_owned(),
     };
 
     let now = laravel::now().timestamp();
     // Always archive the raw payload before parsing so bank template changes remain debuggable.
     let log_id: Uuid = db::query!(
         "INSERT INTO raw_email_logs (wallet_id, sender, subject, raw_headers, raw_body, parse_status, received_at)
-        VALUES (NULL, {payload.sender}, {payload.subject}, {payload.headers}, {raw_body}, 'received', {now})
+        VALUES (NULL, {payload.sender}, {payload.subject}, {payload.headers}, {effective_body}, 'received', {now})
         RETURNING id"
     )
     .scalar()
@@ -104,13 +108,6 @@ pub async fn process(payload: InboundEmailPayload, config: &Superbank) -> larave
     }
 
     let parser = SuperbankParser;
-    let effective_body = match (&payload.body, &payload.html_body) {
-        (text, Some(html)) if !text.trim().is_empty() && !html.trim().is_empty() => {
-            format!("{text}\n{}", strip_html_to_plain_text(html))
-        }
-        (_, Some(html)) if !html.trim().is_empty() => html.clone(),
-        (text, _) => text.clone(),
-    };
 
     if !parser.can_handle(&payload.sender, &payload.subject, &effective_body) {
         update_log_status(
@@ -128,7 +125,8 @@ pub async fn process(payload: InboundEmailPayload, config: &Superbank) -> larave
         });
     }
 
-    let parsed = match parser.parse(&payload.subject, &effective_body) {
+    let date_header = header_value(&payload.headers, "date");
+    let parsed = match parser.parse_with_date_header(&payload.subject, &effective_body, date_header) {
         Ok(parsed) => parsed,
         Err(ParseError::NonTransaction(reason)) => {
             update_log_status(log_id, None, "ignored_non_transaction", Some(&reason)).await?;
@@ -245,12 +243,32 @@ fn verify_sender_auth(payload: &InboundEmailPayload, config: &Superbank) -> Resu
 
     let auth_results = header_value(&payload.headers, &config.auth_results_header)
         .or_else(|| header_value(&payload.headers, "authentication-results"))
+        .or_else(|| header_value(&payload.headers, "arc-authentication-results"))
         .map(|s| s.to_ascii_lowercase());
 
     if config.require_spf_pass
         && !auth_mechanism_passed(payload.spf.as_deref(), auth_results.as_deref(), &SPF_RESULT_RE)
     {
         return Err("SPF check did not pass".to_owned());
+    }
+
+    if let Some(ref header) = auth_results
+        && DMARC_RESULT_RE.is_match(header)
+    {
+        if !auth_mechanism_passed(None, Some(header), &DMARC_RESULT_RE) {
+            return Err("DMARC check did not pass".to_owned());
+        }
+        for clause in header.split(';') {
+            if !DMARC_RESULT_RE.is_match(clause) {
+                continue;
+            }
+            for caps in DMARC_FROM_RE.captures_iter(clause) {
+                let dmarc_domain = normalize_auth_domain(&caps[1]);
+                if !allowed.iter().any(|domain| domain_matches(&dmarc_domain, domain)) {
+                    return Err(format!("DMARC header.from domain '{dmarc_domain}' is not allowed"));
+                }
+            }
+        }
     }
 
     if config.require_dkim_pass {
@@ -260,35 +278,72 @@ fn verify_sender_auth(payload: &InboundEmailPayload, config: &Superbank) -> Resu
 
         let dkim_domains = config.dkim_domain_list();
         if !dkim_domains.is_empty() {
-            let signing_domain = payload
+            let header_domains = auth_results
+                .as_deref()
+                .map(extract_passing_dkim_domains)
+                .unwrap_or_default();
+
+            let candidate_domains = if !header_domains.is_empty() {
+                header_domains
+            } else if let Some(d) = payload
                 .dkim_domain
                 .as_deref()
-                .map(|s| s.trim().to_ascii_lowercase())
-                .or_else(|| {
-                    auth_results
-                        .as_deref()
-                        .and_then(|h| DKIM_DOMAIN_RE.captures(h))
-                        .map(|c| c[1].to_ascii_lowercase())
-                })
-                .or_else(|| {
-                    header_value(&payload.headers, "dkim-signature")
-                        .and_then(|h| DKIM_SIG_DOMAIN_RE.captures(h))
-                        .map(|c| c[1].to_ascii_lowercase())
-                });
+                .map(normalize_auth_domain)
+                .filter(|s| !s.is_empty())
+            {
+                vec![d]
+            } else if let Some(d) = header_value(&payload.headers, "dkim-signature")
+                .and_then(|h| DKIM_SIG_DOMAIN_RE.captures(h))
+                .map(|c| normalize_auth_domain(&c[1]))
+            {
+                vec![d]
+            } else {
+                Vec::new()
+            };
 
-            match signing_domain {
-                Some(ref signed) if dkim_domains.iter().any(|allowed| domain_matches(signed, allowed)) => {}
-                Some(signed) => {
-                    return Err(format!("DKIM domain '{signed}' is not allowed"));
-                }
-                None => {
-                    return Err("DKIM signing domain missing".to_owned());
-                }
+            if candidate_domains.is_empty() {
+                return Err("DKIM signing domain missing".to_owned());
+            }
+
+            if !candidate_domains
+                .iter()
+                .any(|signed| dkim_domains.iter().any(|allowed| domain_matches(signed, allowed)))
+            {
+                return Err(format!("DKIM domain '{}' is not allowed", candidate_domains.join(", ")));
             }
         }
     }
 
     Ok(())
+}
+
+fn extract_passing_dkim_domains(auth_results: &str) -> Vec<String> {
+    let mut domains = Vec::new();
+    for clause in auth_results.split(';') {
+        let is_pass = DKIM_RESULT_RE
+            .captures(clause)
+            .is_some_and(|caps| caps[1].eq_ignore_ascii_case("pass"));
+        if !is_pass {
+            continue;
+        }
+        for caps in DKIM_HEADER_DOMAIN_RE.captures_iter(clause) {
+            let domain = normalize_auth_domain(&caps[1]);
+            if !domain.is_empty() {
+                domains.push(domain);
+            }
+        }
+    }
+    domains
+}
+
+fn normalize_auth_domain(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('.');
+    trimmed
+        .rsplit('@')
+        .next()
+        .unwrap_or(trimmed)
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
 }
 
 // Require every reported SPF/DKIM result (payload and header) to equal pass.
@@ -369,11 +424,12 @@ async fn match_wallet(identifier: &str) -> laravel::Result<Option<Uuid>> {
         return Ok(exact);
     }
 
-    if normalized.len() == 4 && normalized.chars().all(|c| c.is_ascii_digit()) {
+    if normalized.len() >= 4 && normalized.chars().all(|c| c.is_ascii_digit()) {
+        let suffix = &normalized[normalized.len() - 4..];
         return db::query!(
             "SELECT id FROM wallets
             WHERE account_identifier IS NOT NULL
-              AND RIGHT(BTRIM(account_identifier), 4) = {normalized}
+              AND RIGHT(BTRIM(account_identifier), 4) = {suffix}
             LIMIT 1"
         )
         .scalar()
