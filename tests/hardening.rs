@@ -45,6 +45,28 @@ fn app_with_http_url() -> Application {
         .create()
 }
 
+fn app_in_production_for_healthcheck() -> Application {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("APP_ENV", "production"),
+            ("APP_URL", "https://bonds.onrender.com"),
+            ("APP_DEBUG", "false"),
+            ("BCRYPT_ROUNDS", "4"),
+            ("BROADCAST_CONNECTION", "discard"),
+            ("CACHE_STORE", "memory"),
+            ("FEATURE_STORE", "memory"),
+            ("INERTIA_SSR", "false"),
+            ("MAIL_MAILER", "log"),
+            ("OTEL_SDK_DISABLED", "true"),
+            ("QUEUE_CONNECTION", "sync"),
+            ("SESSION_DRIVER", "memory"),
+            ("SMS_SENDER", "log"),
+            ("WORKFLOW_STORE", "memory"),
+        ])
+        .create()
+}
+
 fn set_cookie_headers(response: &TestResponse) -> Vec<String> {
     response
         .headers()
@@ -223,4 +245,18 @@ async fn session_cookie_omits_secure_flag_on_http_non_production(app: Applicatio
         !has_secure_cookie_flag(&cookies),
         "did not expect Secure flag on HTTP local cookies: {cookies:?}"
     );
+}
+
+#[laravel::test(app = app_in_production_for_healthcheck)]
+async fn health_succeeds_for_loopback_host_in_production_while_rejecting_untrusted_hosts(app: Application) {
+    app.get("/health")
+        .header("host", "127.0.0.1:10000")
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "status": "ok", "db": "ok" }));
+
+    app.get("/health")
+        .header("host", "evil.example.com")
+        .await
+        .assert_status(400);
 }

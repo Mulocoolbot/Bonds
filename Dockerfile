@@ -40,21 +40,25 @@ COPY --from=backend-builder /app/target/release/bonds /app/bonds
 COPY --from=frontend-builder /app/public ./public
 COPY --from=backend-builder /app/resources/views ./resources/views
 COPY --from=backend-builder /app/database/migrations ./database/migrations
+COPY docker/entrypoint.sh /app/docker/entrypoint.sh
 
 RUN mkdir -p /app/storage/logs /app/storage/framework/sessions \
+    && chmod +x /app/docker/entrypoint.sh \
     && chown -R bonds:bonds /app
 
 ENV APP_ENV=production \
     APP_DEBUG=false \
     SERVER_HOST=0.0.0.0 \
-    SERVER_PORT=8000
+    SERVER_PORT=8000 \
+    RUN_MIGRATIONS=true \
+    RUN_EMBEDDED_WORKER=false
 
 EXPOSE 8000
 
 USER bonds
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/health" || exit 1
 
-ENTRYPOINT ["/app/bonds"]
+ENTRYPOINT ["/app/docker/entrypoint.sh"]
 CMD ["serve"]
