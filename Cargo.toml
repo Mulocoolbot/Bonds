@@ -15,7 +15,14 @@ getrandom = "0.4"
 hex = "0.4"
 hmac = "0.13"
 laravel-rust = { version = "0.5", features = ["database-postgres", "redis", "sqs"] }
-lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots", "hostname", "pool"] }
+lettre = { version = "0.11", default-features = false, features = [
+    "smtp-transport",
+    "tokio1-rustls",
+    "aws-lc-rs",
+    "webpki-roots",
+    "hostname",
+    "pool",
+] }
 mimalloc = "0.1"
 pdf-extract = "0.12"
 regex = "1.13"
